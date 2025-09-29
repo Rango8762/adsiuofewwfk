@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>2D Portal Platformer</title>
+  <style>
+    body { background: #222; color: #fff; font-family: Arial, sans-serif; text-align: center; }
+    canvas { background: #333; display: block; margin: 0 auto; border: 2px solid #09f; }
+    #info { margin: 10px; }
+  </style>
+</head>
+<body>
+  <h1>2D Portal Platformer</h1>
+  <div id="info">Arrow keys to move, Space to jump, A/D to aim, Q/E to shoot blue/orange portal</div>
+  <canvas id="game" width="800" height="400"></canvas>
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const GRAVITY = 0.5;
+    const FLOOR = 350;
+    const PLAYER_SIZE = 32;
+    const platforms = [
+      {x: 100, y: 300, w: 200, h: 20},
+      {x: 400, y: 200, w: 150, h: 20},
+      {x: 600, y: 350, w: 120, h: 20},
+      {x: 0, y: FLOOR, w: 800, h: 50}
+    ];
+    let player = {x: 50, y: FLOOR-PLAYER_SIZE, vx: 0, vy: 0, onGround: false};
+    let portalCooldown = 0;
+    let keys = {};
+    let portals = [null, null]; // [blue, orange]
+    let aimAngle = 0; // radians, 0 = right
+    const AIM_LENGTH = 40;
+    function drawPlatforms() {
+      ctx.fillStyle = '#888';
+      platforms.forEach(p => ctx.fillRect(p.x, p.y, p.w, p.h));
+    }
+    function drawPlayer() {
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(player.x, player.y, PLAYER_SIZE, PLAYER_SIZE);
+      // Draw aiming arrow
+      ctx.save();
+      ctx.translate(player.x + PLAYER_SIZE/2, player.y + PLAYER_SIZE/2);
+      ctx.rotate(aimAngle);
+      ctx.strokeStyle = '#0ff';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(AIM_LENGTH, 0);
+      ctx.stroke();
+      // Arrow head
+      ctx.beginPath();
+      ctx.moveTo(AIM_LENGTH, 0);
+      ctx.lineTo(AIM_LENGTH-10, -6);
+      ctx.moveTo(AIM_LENGTH, 0);
+      ctx.lineTo(AIM_LENGTH-10, 6);
+      ctx.stroke();
+      ctx.restore();
+    }
+    function drawPortals() {
+      if (portals[0]) {
+        ctx.strokeStyle = '#09f';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(portals[0].x, portals[0].y, 18, 0, Math.PI*2);
+        ctx.stroke();
+      }
+      if (portals[1]) {
+        ctx.strokeStyle = '#f90';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(portals[1].x, portals[1].y, 18, 0, Math.PI*2);
+        ctx.stroke();
+      }
+    }
+    function movePlayer() {
+      player.vx = 0;
+      if (keys['ArrowLeft']) player.vx = -4;
+      if (keys['ArrowRight']) player.vx = 4;
+      player.vy += GRAVITY;
+      player.x += player.vx;
+      player.y += player.vy;
+      player.onGround = false;
+      // Platform collision
+      platforms.forEach(p => {
+        if (player.x + PLAYER_SIZE > p.x && player.x < p.x + p.w &&
+            player.y + PLAYER_SIZE > p.y && player.y < p.y + p.h) {
+          // Land on top
+          if (player.vy > 0 && player.y + PLAYER_SIZE - player.vy <= p.y) {
+            player.y = p.y - PLAYER_SIZE;
+            player.vy = 0;
+            player.onGround = true;
+          }
+          // Hit from below
+          else if (player.vy < 0 && player.y - player.vy >= p.y + p.h) {
+            player.y = p.y + p.h;
+            player.vy = 0;
+          }
+        }
+      });
+      // Keep in bounds
+      if (player.x < 0) player.x = 0;
+      if (player.x + PLAYER_SIZE > canvas.width) player.x = canvas.width - PLAYER_SIZE;
+      if (player.y + PLAYER_SIZE > canvas.height) {
+        player.y = canvas.height - PLAYER_SIZE;
+        player.vy = 0;
+        player.onGround = true;
+      }
+    }
+    function checkPortalTeleport() {
+      if (portalCooldown > 0) {
+        portalCooldown--;
+        return;
+      }
+      // Only teleport if both portals exist
+      if (portals[0] && portals[1]) {
+        // Check blue
+        let dx0 = player.x + PLAYER_SIZE/2 - portals[0].x;
+        let dy0 = player.y + PLAYER_SIZE/2 - portals[0].y;
+        if (Math.sqrt(dx0*dx0 + dy0*dy0) < 20) {
+          teleportToPortal(1);
+          portalCooldown = 30;
+          return;
+        }
+        // Check orange
+        let dx1 = player.x + PLAYER_SIZE/2 - portals[1].x;
+        let dy1 = player.y + PLAYER_SIZE/2 - portals[1].y;
+        if (Math.sqrt(dx1*dx1 + dy1*dy1) < 20) {
+          teleportToPortal(0);
+          portalCooldown = 30;
+          return;
+        }
+      }
+    }
+
+    function teleportToPortal(idx) {
+      // Preserve velocity
+      let oldVy = player.vy;
+      player.x = portals[idx].x - PLAYER_SIZE/2;
+      player.y = portals[idx].y - PLAYER_SIZE/2;
+      player.vy = oldVy;
+      // Check if portal is on ceiling or floor
+      for (let p of platforms) {
+        if (player.x + PLAYER_SIZE > p.x && player.x < p.x + p.w &&
+            player.y + PLAYER_SIZE > p.y && player.y < p.y + p.h) {
+          // If portal is on ceiling (player entered from below)
+          if (Math.abs(portals[idx].y - p.y) < 2 && oldVy < 0) {
+            player.y = p.y + p.h;
+            player.vy = Math.abs(oldVy) > 0 ? Math.abs(oldVy) : 5; // Downward velocity
+          } else {
+            // Default: place above platform
+            player.y = p.y - PLAYER_SIZE;
+            player.vy = oldVy > 0 ? oldVy : 0;
+          }
+        }
+      }
+    }
+    function gameLoop() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawPlatforms();
+      drawPortals();
+      movePlayer();
+      checkPortalTeleport();
+      drawPlayer();
+      requestAnimationFrame(gameLoop);
+    }
+    document.addEventListener('keydown', e => {
+      keys[e.key] = true;
+      if (e.key === ' ' && player.onGround) {
+        player.vy = -10;
+      }
+    });
+    document.addEventListener('keyup', e => { keys[e.key] = false; });
+    document.addEventListener('keydown', e => {
+      keys[e.key] = true;
+      if (e.key === ' ' && player.onGround) {
+        player.vy = -10;
+      }
+      // A/D to rotate aim
+      if (e.key === 'a' || e.key === 'A') aimAngle -= Math.PI/18;
+      if (e.key === 'd' || e.key === 'D') aimAngle += Math.PI/18;
+      // Q/E to shoot portal
+      if (e.key === 'q' || e.key === 'Q') shootPortal(0);
+      if (e.key === 'e' || e.key === 'E') shootPortal(1);
+    });
+    document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+    function shootPortal(idx) {
+      // Shoot from player center in aim direction until hit platform
+      let x = player.x + PLAYER_SIZE/2;
+      let y = player.y + PLAYER_SIZE/2;
+      let dx = Math.cos(aimAngle);
+      let dy = Math.sin(aimAngle);
+      for (let t = 0; t < 800; t += 2) {
+        let px = x + dx * t;
+        let py = y + dy * t;
+        // Check collision with platforms
+        for (let p of platforms) {
+          if (px > p.x && px < p.x + p.w && py > p.y && py < p.y + p.h) {
+            portals[idx] = {x: px, y: py};
+            return;
+          }
+        }
+        // Out of bounds
+        if (px < 0 || px > canvas.width || py < 0 || py > canvas.height) break;
+      }
+    }
+    gameLoop();
+  </script>
+</body>
+</html>
